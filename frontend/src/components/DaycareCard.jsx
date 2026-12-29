@@ -2,7 +2,7 @@ function displayValue(value, format) {
   return value === null || value === undefined || value === '' ? 'unknown' : format(value)
 }
 
-function DaycareCard({ result }) {
+function DaycareCard({ result, aiExplanation }) {
   const daycare = result.daycare
 
   return (
@@ -34,6 +34,12 @@ function DaycareCard({ result }) {
         </div>
       </dl>
       {result.reason && <p className="score-reason">{result.reason}</p>}
+      {aiExplanation && (
+        <div className="ai-explanation">
+          <span className="ai-generated-label">AI generated</span>
+          <p>{aiExplanation}</p>
+        </div>
+      )}
     </article>
   )
 }

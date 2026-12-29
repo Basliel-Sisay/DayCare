@@ -24,11 +24,33 @@ public class RecommendationController {
         return service.recommend(request);
     }
 
+    @PostMapping("/parse-priorities")
+    public PrioritySuggestionResponse suggestPriorities(@Valid @RequestBody PriorityPromptRequest request) {
+        return service.suggestPriorities(request.requestText());
+    }
+
+    @PostMapping("/explanations")
+    public RecommendationExplanationResponse explain(@Valid @RequestBody RecommendationExplanationRequest request) {
+        return service.explain(request);
+    }
+
     @RestControllerAdvice
     static class RecommendationErrorHandler {
         @ExceptionHandler(DaycareServiceUnavailableException.class)
         ResponseEntity<ApiError> handleDaycareServiceUnavailable(DaycareServiceUnavailableException exception) {
             return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
+                    .body(new ApiError(exception.getMessage()));
+        }
+
+        @ExceptionHandler(OllamaUnavailableException.class)
+        ResponseEntity<ApiError> handleOllamaUnavailable(OllamaUnavailableException exception) {
+            return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
+                    .body(new ApiError(exception.getMessage()));
+        }
+
+        @ExceptionHandler(InvalidOllamaResponseException.class)
+        ResponseEntity<ApiError> handleInvalidOllamaResponse(InvalidOllamaResponseException exception) {
+            return ResponseEntity.status(HttpStatus.BAD_GATEWAY)
                     .body(new ApiError(exception.getMessage()));
         }
     }

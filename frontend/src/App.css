@@ -162,6 +162,98 @@ h1 {
   touch-action: manipulation;
 }
 
+.request-panel {
+  display: grid;
+  gap: 10px;
+  margin-top: 16px;
+  padding: 18px;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  background: var(--paper);
+}
+
+.request-label {
+  color: var(--ink);
+  font-size: 15px;
+  font-weight: 750;
+}
+
+.request-panel textarea {
+  width: 100%;
+  min-height: 88px;
+  padding: 12px;
+  border: 1px solid #cbd3c9;
+  border-radius: 10px;
+  color: var(--ink);
+  background: #fffefa;
+  line-height: 1.5;
+  resize: vertical;
+}
+
+.request-panel textarea::placeholder {
+  color: #66736a;
+}
+
+.request-actions {
+  display: grid;
+  gap: 8px;
+}
+
+.request-hint,
+.search-hint {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.request-message {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 9px;
+  color: var(--green-dark);
+  background: var(--soft-green);
+  font-size: 13px;
+}
+
+.request-error {
+  color: #623326;
+  background: #fff4ed;
+}
+
+.search-submit-row {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.primary-button {
+  min-height: 48px;
+  padding: 11px 20px;
+  border: 1px solid var(--green);
+  border-radius: 11px;
+  color: #fffdf8;
+  background: var(--green);
+  cursor: pointer;
+  font-weight: 750;
+  touch-action: manipulation;
+  transition: background-color 160ms ease, border-color 160ms ease, transform 100ms ease;
+}
+
+.primary-button:hover {
+  border-color: var(--green-dark);
+  background: var(--green-dark);
+}
+
+.primary-button:active {
+  transform: scale(0.98);
+}
+
+.primary-button:disabled,
+.secondary-button:disabled {
+  opacity: 0.58;
+  cursor: not-allowed;
+}
+
 .search-location {
   display: flex;
   min-height: 48px;
@@ -400,6 +492,30 @@ h2 {
   font-size: 12px;
 }
 
+.ai-explanation {
+  margin-top: 10px;
+  padding: 11px;
+  border: 1px solid #e5c9b8;
+  border-radius: 9px;
+  background: #fff7f1;
+}
+
+.ai-generated-label {
+  display: inline-block;
+  margin-bottom: 4px;
+  color: #773b2a;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+}
+
+.ai-explanation p {
+  margin: 0;
+  color: #4c3a32;
+  font-size: 13px;
+}
+
 .recommendation-note {
   margin: 0 0 14px;
   padding: 11px 14px;
@@ -545,6 +661,17 @@ h2 {
 
   .priority-panel {
     padding: 20px 24px;
+  }
+
+  .request-panel {
+    padding: 20px 24px;
+  }
+
+  .request-actions {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
   }
 
   .priority-heading {

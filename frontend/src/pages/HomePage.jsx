@@ -2,42 +2,71 @@ import { useEffect, useState } from 'react'
 import DaycareCard from '../components/DaycareCard.jsx'
 import DaycareMap from '../components/DaycareMap.jsx'
 import PrioritySliders from '../components/PrioritySliders.jsx'
-import { findNearbyDaycares, recommendDaycares } from '../api/daycareApi.js'
+import {
+  explainDaycares,
+  findNearbyDaycares,
+  parsePriorityRequest,
+  recommendDaycares,
+} from '../api/daycareApi.js'
 import { useLocation } from '../hooks/useLocation.js'
+
+const initialPriorities = { price: 3, neatness: 3, care: 4, distance: 4 }
+
+function weightsKey(priorities) {
+  return `${priorities.price}:${priorities.neatness}:${priorities.care}:${priorities.distance}`
+}
+
+function allWeightsAreZero(priorities) {
+  return Object.values(priorities).every((weight) => weight === 0)
+}
 
 function HomePage() {
   const { location, locationPending, usingFallback } = useLocation()
   const [radiusKm, setRadiusKm] = useState(5)
-  const [priorities, setPriorities] = useState({ price: 3, neatness: 3, care: 4, distance: 4 })
-  const [searchVersion, setSearchVersion] = useState(0)
+  const [priorities, setPriorities] = useState(initialPriorities)
+  const [parentRequest, setParentRequest] = useState('')
+  const [parseState, setParseState] = useState({ status: 'idle', message: '' })
+  const [submittedSearch, setSubmittedSearch] = useState(null)
   const [searchState, setSearchState] = useState({ key: '', status: 'loading', results: [], error: '' })
-  const [recommendationState, setRecommendationState] = useState({ key: '', status: 'loading', daycares: [], message: '' })
+  const [recommendationState, setRecommendationState] = useState({ key: '', status: 'idle', daycares: [] })
+  const [explanationState, setExplanationState] = useState({ key: '', status: 'idle', byDaycareId: {} })
 
   const searchKey = location
-    ? `${location.latitude}:${location.longitude}:${radiusKm}:${searchVersion}`
+    ? `${location.latitude}:${location.longitude}:${radiusKm}`
     : ''
   const loading = locationPending || !location || searchState.key !== searchKey || searchState.status === 'loading'
   const error = loading ? '' : searchState.error
   const nearbyDaycares = !loading && !error && searchState.key === searchKey ? searchState.results : []
-  const noPrioritySelected = Object.values(priorities).every((weight) => weight === 0)
-  const recommendationKey = location
-    ? `${location.latitude}:${location.longitude}:${radiusKm}:${Object.values(priorities).join(':')}`
+
+  const submittedKey = location && submittedSearch
+    ? `${location.latitude}:${location.longitude}:${submittedSearch.radiusKm}:${weightsKey(submittedSearch.priorities)}:${submittedSearch.version}`
     : ''
-  const recommendationMatches = recommendationState.key === recommendationKey
-  const recommendationLoading = !noPrioritySelected
+  const recommendationMatches = Boolean(submittedKey) && recommendationState.key === submittedKey
+  const submittedWeightsAreZero = submittedSearch && allWeightsAreZero(submittedSearch.priorities)
+  const recommendationLoading = Boolean(submittedSearch)
+    && !submittedWeightsAreZero
     && (!recommendationMatches || recommendationState.status === 'loading')
-  const recommendationError = !noPrioritySelected
-    && recommendationMatches
-    && recommendationState.status === 'error'
-  const displayedDaycares = recommendationMatches && recommendationState.status === 'success'
-    ? recommendationState.daycares
-    : nearbyDaycares
+  const recommendationError = recommendationMatches && recommendationState.status === 'error'
+
+  const searchHasUnsubmittedChanges = Boolean(submittedSearch) && (
+    radiusKm !== submittedSearch.radiusKm
+    || weightsKey(priorities) !== weightsKey(submittedSearch.priorities)
+    || parentRequest.trim() !== submittedSearch.requestText
+  )
+  const waitingForSearch = parseState.status === 'ready' || searchHasUnsubmittedChanges
+  const rankedResultsReady = recommendationMatches
+    && recommendationState.status === 'success'
+    && !waitingForSearch
+  const displayedDaycares = rankedResultsReady ? recommendationState.daycares : nearbyDaycares
+  const explanationsMatch = explanationState.key === submittedKey && rankedResultsReady
+  const explanationLoading = explanationsMatch && explanationState.status === 'loading'
+  const explanationUnavailable = explanationsMatch && explanationState.status === 'error'
 
   useEffect(() => {
     if (!location) return undefined
 
     const controller = new AbortController()
-    const key = `${location.latitude}:${location.longitude}:${radiusKm}:${searchVersion}`
+    const key = `${location.latitude}:${location.longitude}:${radiusKm}`
 
     findNearbyDaycares(location.latitude, location.longitude, radiusKm, controller.signal)
       .then((results) => {
@@ -57,41 +86,90 @@ function HomePage() {
       })
 
     return () => controller.abort()
-  }, [location, radiusKm, searchVersion])
+  }, [location, radiusKm])
 
   useEffect(() => {
-    if (!location || noPrioritySelected) return undefined
+    if (!location || !submittedSearch || allWeightsAreZero(submittedSearch.priorities)) return undefined
 
     const controller = new AbortController()
-    const key = `${location.latitude}:${location.longitude}:${radiusKm}:${Object.values(priorities).join(':')}`
+    const key = `${location.latitude}:${location.longitude}:${submittedSearch.radiusKm}:${weightsKey(submittedSearch.priorities)}:${submittedSearch.version}`
 
-    recommendDaycares(location.latitude, location.longitude, radiusKm, priorities, controller.signal)
-      .then((response) => {
-        if (!controller.signal.aborted) {
-          setRecommendationState({
-            key,
-            status: 'success',
-            daycares: response.daycares || [],
-            message: response.message || '',
-          })
-        }
-      })
-      .catch(() => {
-        if (!controller.signal.aborted) {
-          setRecommendationState({ key, status: 'error', daycares: [], message: '' })
-        }
-      })
+    recommendDaycares(
+      location.latitude,
+      location.longitude,
+      submittedSearch.radiusKm,
+      submittedSearch.priorities,
+      controller.signal,
+    ).then((response) => {
+      if (controller.signal.aborted) return
+
+      const rankedDaycares = response.daycares || []
+      setRecommendationState({ key, status: 'success', daycares: rankedDaycares })
+
+      if (rankedDaycares.length === 0) {
+        setExplanationState({ key, status: 'success', byDaycareId: {} })
+        return
+      }
+
+      setExplanationState({ key, status: 'loading', byDaycareId: {} })
+      explainDaycares(submittedSearch.requestText, rankedDaycares.slice(0, 3), controller.signal)
+        .then((explanationResponse) => {
+          if (!controller.signal.aborted) {
+            const byDaycareId = Object.fromEntries(
+              (explanationResponse.explanations || []).map((item) => [item.daycareId, item.explanation]),
+            )
+            setExplanationState({ key, status: 'success', byDaycareId })
+          }
+        })
+        .catch(() => {
+          if (!controller.signal.aborted) {
+            setExplanationState({ key, status: 'error', byDaycareId: {} })
+          }
+        })
+    }).catch(() => {
+      if (!controller.signal.aborted) {
+        setRecommendationState({ key, status: 'error', daycares: [] })
+      }
+    })
 
     return () => controller.abort()
-  }, [location, radiusKm, priorities, noPrioritySelected])
+  }, [location, submittedSearch])
 
-  const retrySearch = () => {
-    if (location) setSearchVersion((version) => version + 1)
+  const handlePrioritySuggestion = async (event) => {
+    event.preventDefault()
+    if (!parentRequest.trim()) return
+
+    setParseState({ status: 'loading', message: '' })
+    try {
+      const response = await parsePriorityRequest(parentRequest.trim())
+      setPriorities(response.priorities)
+      setParseState({
+        status: 'ready',
+        message: response.message || 'Review the sliders and press Search when ready.',
+      })
+    } catch (requestError) {
+      setParseState({
+        status: 'error',
+        message: requestError.message || 'Ollama could not suggest priorities. You can set the sliders yourself.',
+      })
+    }
+  }
+
+  const handleSearch = () => {
+    setSubmittedSearch((current) => ({
+      priorities: { ...priorities },
+      radiusKm,
+      requestText: parentRequest.trim(),
+      version: (current?.version || 0) + 1,
+    }))
+    setParseState({ status: 'idle', message: '' })
   }
 
   const updatePriority = (name, value) => {
     setPriorities((current) => ({ ...current, [name]: value }))
   }
+
+  const currentWeightsAreZero = allWeightsAreZero(priorities)
 
   return (
     <div className="app-shell">
@@ -143,7 +221,38 @@ function HomePage() {
           </label>
         </section>
 
+        <form className="request-panel" onSubmit={handlePrioritySuggestion}>
+          <label className="request-label" htmlFor="parent-request">Describe what matters for your daycare search</label>
+          <textarea
+            id="parent-request"
+            rows="3"
+            maxLength="500"
+            value={parentRequest}
+            onChange={(event) => setParentRequest(event.target.value)}
+            placeholder="For example, I need affordable care close to home."
+          />
+          <div className="request-actions">
+            <span className="request-hint">AI can suggest priorities from your request.</span>
+            <button className="secondary-button" type="submit" disabled={!parentRequest.trim() || parseState.status === 'loading'}>
+              {parseState.status === 'loading' ? 'Reading request...' : 'Suggest priorities'}
+            </button>
+          </div>
+          {parseState.message && (
+            <p className={parseState.status === 'error' ? 'request-message request-error' : 'request-message'} role="status">
+              {parseState.message}
+            </p>
+          )}
+        </form>
+
         <PrioritySliders priorities={priorities} onChange={updatePriority} />
+        <div className="search-submit-row">
+          <button className="primary-button" type="button" onClick={handleSearch}>
+            Search daycares
+          </button>
+          {currentWeightsAreZero && (
+            <span className="search-hint">Set at least one priority before ranking.</span>
+          )}
+        </div>
 
         {usingFallback && (
           <p className="location-note" role="status">
@@ -160,32 +269,36 @@ function HomePage() {
             {!loading && !error && <span className="result-count">{displayedDaycares.length} found</span>}
           </div>
 
-          {noPrioritySelected && (
-            <p className="recommendation-note" role="status">
-              Set at least one priority to see ranked results. Nearby daycares are shown by distance.
-            </p>
+          {!submittedSearch && (
+            <p className="recommendation-note" role="status">Review your priorities, then press Search to rank nearby daycares.</p>
           )}
-          {!loading && recommendationLoading && nearbyDaycares.length > 0 && (
-            <p className="recommendation-note" role="status">Updating ranked results. Nearby daycares remain available.</p>
+          {submittedWeightsAreZero && (
+            <p className="recommendation-note" role="status">Set at least one priority to see ranked results. Nearby daycares are shown by distance.</p>
           )}
-          {!loading && recommendationError && (
-            <p className="recommendation-note recommendation-warning" role="status">
-              Recommendations are unavailable right now. Showing nearby daycares by distance.
-            </p>
+          {waitingForSearch && submittedSearch && (
+            <p className="recommendation-note" role="status">Your priorities or request changed. Press Search to update the ranked results.</p>
           )}
-          {recommendationMatches && recommendationState.status === 'success' && recommendationState.message && (
-            <p className="recommendation-note" role="status">{recommendationState.message}</p>
+          {!loading && recommendationLoading && nearbyDaycares.length > 0 && !waitingForSearch && (
+            <p className="recommendation-note" role="status">Ranking results. Nearby daycares remain available.</p>
+          )}
+          {!loading && recommendationError && !waitingForSearch && (
+            <p className="recommendation-note recommendation-warning" role="status">Recommendations are unavailable. Showing nearby daycares by distance.</p>
+          )}
+          {explanationLoading && (
+            <p className="recommendation-note" role="status">AI generated explanations are loading. Java scores and reasons are ready.</p>
+          )}
+          {explanationUnavailable && (
+            <p className="recommendation-note recommendation-warning" role="status">AI explanations are unavailable. Java scores and reasons remain available.</p>
           )}
 
           <div className="results-layout">
-            <div className="daycare-list" aria-live="polite" aria-busy={loading || locationPending}>
+            <div className="daycare-list" aria-live="polite" aria-busy={loading || recommendationLoading}>
               {locationPending && <div className="state-card"><span className="spinner" aria-hidden="true" />Finding your location...</div>}
               {!locationPending && loading && <div className="state-card"><span className="spinner" aria-hidden="true" />Searching nearby daycares...</div>}
               {!locationPending && error && (
                 <div className="state-card state-error" role="alert">
                   <strong>Search unavailable</strong>
                   <p>{error}</p>
-                  <button className="secondary-button" type="button" onClick={retrySearch}>Try again</button>
                 </div>
               )}
               {!locationPending && !loading && !error && displayedDaycares.length === 0 && (
@@ -196,7 +309,11 @@ function HomePage() {
                 </div>
               )}
               {!locationPending && !loading && !error && displayedDaycares.map((result) => (
-                <DaycareCard key={result.daycare.id} result={result} />
+                <DaycareCard
+                  key={result.daycare.id}
+                  result={result}
+                  aiExplanation={explanationsMatch ? explanationState.byDaycareId[result.daycare.id] : undefined}
+                />
               ))}
             </div>
 

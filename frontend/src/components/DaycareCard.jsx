@@ -9,6 +9,12 @@ function DaycareCard({ result }) {
     <article className="daycare-card">
       <div className="card-topline">
         <span className="distance-label">{displayValue(result.distanceKm, (distance) => `${distance.toFixed(1)} km away`)}</span>
+        {result.scorePercent !== undefined && (
+          <span className="match-score">
+            {result.scorePercent === null ? 'Score unknown' : `${result.scorePercent} / 100`}
+          </span>
+        )}
+        {result.incomplete && <span className="incomplete-badge">INCOMPLETE</span>}
         {daycare.sample && <span className="sample-badge">SAMPLE</span>}
       </div>
       <h3>{daycare.name}</h3>
@@ -27,6 +33,7 @@ function DaycareCard({ result }) {
           <dd>{displayValue(daycare.careRating, (rating) => `${rating} / 5`)}</dd>
         </div>
       </dl>
+      {result.reason && <p className="score-reason">{result.reason}</p>}
     </article>
   )
 }
